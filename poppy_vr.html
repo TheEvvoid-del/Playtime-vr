@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Playtime VR — GrabPack</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{overflow:hidden;background:#000;font-family:'Arial',sans-serif;touch-action:none;user-select:none;}
+
+/* SPLIT SCREEN VR: left eye / right eye */
+#vr-container{
+  position:fixed;top:0;left:0;width:100%;height:100%;
+  display:flex;
+}
+#eye-left,#eye-right{
+  flex:1;overflow:hidden;position:relative;
+}
+/* Center divider line for cardboard */
+#divider{
+  position:fixed;top:0;left:50%;width:3px;height:100%;
+  background:#000;z-index:100;pointer-events:none;
+  transform:translateX(-50%);
+}
+
+/* HUD overlays per eye */
+.eye-hud{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  pointer-events:none;z-index:10;
+}
+
+/* Crosshair center */
+.xhair{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:20px;height:20px;
+}
+.xhair::before,.xhair::after{content:'';position:absolute;background:rgba(255,255,255,.8);}
+.xhair::before{width:1px;height:20px;left:9px;top:0;}
+.xhair::after{height:1px;width:20px;top:9px;left:0;}
+
+/* Story text */
+.story-txt{
+  position:absolute;bottom:22%;left:50%;transform:translateX(-50%);
+  color:#ffee88;font-size:clamp(9px,2vw,14px);text-align:center;
+  background:rgba(0,0,0,.65);padding:4px 10px;border-radius:8px;
+  text-shadow:0 0 8px #ff8800;white-space:nowrap;max-width:90%;overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+/* GrabPack hand indicators */
+.grab-ind{
+  position:absolute;bottom:12%;display:flex;gap:6px;align-items:center;
+  background:rgba(0,0,0,.6);border-radius:20px;padding:4px 10px;
+}
+.grab-ind.left-ind{left:8%;}
+.grab-ind.right-ind{right:8%;}
+.grab-dot{width:10px;height:10px;border-radius:50%;}
+.grab-dot.bl{background:#4499ff;box-shadow:0 0 8px #4499ff;}
+.grab-dot.rd{background:#ff4444;box-shadow:0 0 8px #ff4444;}
+.grab-lbl{color:rgba(255,255,255,.7);font-size:9px;letter-spacing:1px;}
+.grab-dot.fire{transform:scale(1.6);}
+
+/* Task & HP */
+.task-hud{
+  position:absolute;top:6%;left:50%;transform:translateX(-50%);
+  color:#ffaa00;font-size:clamp(8px,1.8vw,12px);
+  background:rgba(0,0,0,.6);padding:3px 10px;border-radius:8px;
+  border:1px solid rgba(255,170,0,.4);white-space:nowrap;
+}
+
+/* HAND TRACKING OVERLAY */
+#handCanvas{
+  position:fixed;top:0;left:0;width:100%;height:100%;
+  z-index:50;pointer-events:none;opacity:0;
+}
+#camFeed{
+  position:fixed;top:0;left:0;width:100%;height:100%;
+  object-fit:cover;z-index:-1;opacity:0;
+  transform:scaleX(-1); /* mirror */
+}
+
+/* JOYSTICK (touch control) */
+#jzone{
+  position:fixed;left:5vw;bottom:5vh;width:22vw;height:22vw;
+  max-width:130px;max-height:130px;
+  background:rgba(255,180,50,.1);border:2.5px solid rgba(255,180,50,.5);
+  border-radius:50%;z-index:200;display:flex;align-items:center;justify-content:center;
+  touch-action:none;
+}
+#jknob{
+  width:38%;height:38%;
+  background:radial-gradient(circle at 35%,rgba(255,200,100,.9),rgba(130,65,0,.9));
+  border-radius:50%;border:2px solid rgba(255,180,50,.7);pointer-events:none;
+}
+
+/* MENU / SETTINGS */
+#menu{
+  position:fixed;top:0;left:0;width:100%;height:100%;
+  background:rgba(0,0,0,.96);z-index:300;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  font-family:Arial,sans-serif;
+}
+#menu h1{
+  font-family:'Arial Black',sans-serif;font-size:clamp(28px,7vw,56px);
+  color:#ff4400;text-shadow:0 0 30px #ff2200;letter-spacing:2px;
+}
+#menu p{color:rgba(255,255,255,.6);font-size:14px;text-align:center;max-width:85vw;line-height:1.5;}
+.menu-btn{
+  padding:14px 36px;background:none;border:2px solid;border-radius:40px;
+  font-size:18px;cursor:pointer;letter-spacing:2px;transition:background .2s;
+  font-family:'Arial Black',sans-serif;
+}
+.menu-btn.primary{color:#00ddff;border-color:#00ddff;}
+.menu-btn.primary:hover,.menu-btn.primary:active{background:rgba(0,221,255,.1);}
+.menu-btn.secondary{color:rgba(255,255,255,.4);border-color:rgba(255,255,255,.2);font-size:13px;padding:8px 24px;}
+.menu-btn.secondary:hover{color:#fff;border-color:#fff;}
+#hand-status{
+  font-size:12px;color:rgba(255,255,255,.4);text-align:center;
+  background:rgba(255,255,255,.05);padding:8px 16px;border-radius:8px;
+}
+
+/* OVERLAY */
+#overlay{
+  position:fixed;top:0;left:0;width:100%;height:100%;z-index:250;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .6s;
+}
+#overlay.show{opacity:1;pointer-events:all;}
+#overlay.death{background:rgba(60,0,0,.94);}
+#overlay.win{background:rgba(0,15,40,.94);}
+#overlay h1{font-size:clamp(40px,10vw,90px);text-shadow:0 0 40px currentColor;margin-bottom:10px;}
+#overlay.death h1{color:#ff2200;}
+#overlay.win h1{color:#00ddff;}
+#overlay p{color:rgba(255,255,255,.7);font-size:16px;text-align:center;max-width:80vw;margin-bottom:24px;}
+#overlay button{
+  font-size:20px;padding:12px 36px;background:none;border-radius:40px;cursor:pointer;
+}
+#overlay.death button{color:#ff4422;border:2px solid #ff4422;}
+#overlay.win button{color:#00ddff;border:2px solid #00ddff;}
+
+/* HUGGY HP */
+.huggy-hp{
+  position:absolute;top:14%;left:50%;transform:translateX(-50%);
+  width:60%;max-width:160px;
+  background:rgba(0,0,0,.7);border:1px solid #ff4400;border-radius:10px;
+  padding:3px 8px;opacity:0;transition:opacity .3s;
+}
+.huggy-hp.show{opacity:1;}
+.huggy-hp-bar{height:6px;background:rgba(80,0,0,.7);border-radius:3px;overflow:hidden;}
+.huggy-hp-fill{height:100%;background:linear-gradient(90deg,#ff3300,#ff8800);border-radius:3px;}
+.huggy-hp-lbl{font-size:8px;color:#ff8866;text-align:center;letter-spacing:1px;margin-bottom:2px;}
+
+/* INSTRUCTIONS (in VR) */
+.vr-hint{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,60%);
+  color:#ffaa00;font-size:clamp(7px,1.5vw,11px);text-align:center;
+  background:rgba(0,0,0,.7);padding:3px 8px;border-radius:6px;
+  border:1px solid rgba(255,170,0,.3);white-space:nowrap;
+}
+</style>
+</head>
+<body>
+
+<!-- MAIN MENU -->
+<div id="menu">
+  <h1>🎮 PLAYTIME VR</h1>
+  <p>GrabPack VR для Google Cardboard<br>
+  Надень очки • Вставь телефон<br>
+  <small style="color:rgba(255,200,0,.6)">Отслеживание рук через камеру телефона</small></p>
+  <div id="hand-status">📷 Камера: не подключена</div>
+  <button class="menu-btn primary" id="btnPlay">▶ ИГРАТЬ В VR</button>
+  <button class="menu-btn secondary" id="btnCam">📷 Включить слежение за руками</button>
+  <p style="font-size:11px;color:rgba(255,255,255,.3);">
+    Управление: Джойстик (левый) • Согни указательный палец = выстрел GrabPack<br>
+    ПК: WASD + мышь + Q/E
+  </p>
+</div>
+
+<!-- VR VIEWPORT -->
+<div id="vr-container" style="display:none;">
+  <div id="divider"></div>
+
+  <!-- LEFT EYE -->
+  <div id="eye-left">
+    <canvas id="cvL"></canvas>
+    <div class="eye-hud">
+      <div class="xhair"></div>
+      <div class="task-hud" id="taskL">📋 0/8</div>
+      <div class="grab-ind left-ind">
+        <div class="grab-dot bl" id="dotBL"></div>
+        <span class="grab-lbl">L</span>
+      </div>
+      <div class="grab-ind right-ind">
+        <div class="grab-dot rd" id="dotBR"></div>
+        <span class="grab-lbl">R</span>
+      </div>
+      <div class="story-txt" id="storyL"></div>
+      <div class="huggy-hp" id="hhpL">
+        <div class="huggy-hp-lbl">HUGGY</div>
+        <div class="huggy-hp-bar"><div class="huggy-hp-fill" id="hhpFillL" style="width:100%"></div></div>
+      </div>
+      <div class="vr-hint" id="hintL"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT EYE -->
+  <div id="eye-right">
+    <canvas id="cvR"></canvas>
+    <div class="eye-hud">
+      <div class="xhair"></div>
+      <div class="task-hud" id="taskR">📋 0/8</div>
+      <div class="grab-ind left-ind">
+        <div class="grab-dot bl" id="dotBL2"></div>
+        <span class="grab-lbl">L</span>
+      </div>
+      <div class="grab-ind right-ind">
+        <div class="grab-dot rd" id="dotBR2"></div>
+        <span class="grab-lbl">R</span>
+      </div>
+      <div class="story-txt" id="storyR"></div>
+      <div class="huggy-hp" id="hhpR">
+        <div class="huggy-hp-lbl">HUGGY</div>
+        <div class="huggy-hp-bar"><div class="huggy-hp-fill" id="hhpFillR" style="width:100%"></div></div>
+      </div>
+      <div class="vr-hint" id="hintR"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Camera feed (hidden, for MediaPipe) -->
+<video id="camFeed" playsinline muted autoplay></video>
+<canvas id="handCanvas"></canvas>
+
+<!-- Joystick -->
+<div id="jzone" style="display:none;"><div id="jknob"></div></div>
+
+<!-- End overlay -->
+<div id="overlay">
+  <h1 id="ovT">ВЫ МЕРТВЫ</h1>
+  <p id="ovS"></p>
+  <button onclick="location.reload()">↩ ЗАНОВО</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ════════════════════════════════════════════════════════════
+//  PLAYTIME VR — Google Cardboard + Hand Tracking
+//  - Stereo split-screen rendering (left/right eye with IPD)
+//  - Device gyroscope for head tracking
+//  - MediaPipe Hands for gesture recognition
+//  - Index finger pinch/curl = GrabPack fire
+//  - Left joystick for movement
+// ════════════════════════════════════════════════════════════
+(function(){
+'use strict';
+
+// ── VR CONFIG ─────────────────────────────────────────────
+const IPD = 0.064; // Inter-pupillary distance in meters (adjust for your phone/glasses)
+const FOV = 90;    // Field of view per eye (typical cardboard)
+const EYE_OFFSET = IPD / 2;
+
+// ── SCENE ─────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a16);
+scene.fog = new THREE.Fog(0x0a0a16, 12, 45);
+
+// Camera rig: parent holds position+yaw, child holds pitch
+const camRig = new THREE.Object3D();
+scene.add(camRig);
+const camPitch = new THREE.Object3D();
+camRig.add(camPitch);
+
+// Two cameras for stereo
+const camL = new THREE.PerspectiveCamera(FOV, 0.5, 0.05, 80);
+const camR = new THREE.PerspectiveCamera(FOV, 0.5, 0.05, 80);
+camL.position.set(-EYE_OFFSET, 0, 0);
+camR.position.set( EYE_OFFSET, 0, 0);
+camPitch.add(camL);
+camPitch.add(camR);
+camRig.position.set(0, 2.2, 2);
+
+// ── RENDERERS ─────────────────────────────────────────────
+const isMob = /iPhone|iPad|Android/i.test(navigator.userAgent);
+const PR = Math.min(window.devicePixelRatio, isMob ? 1.2 : 1.5);
+
+function makeRenderer(canvasId) {
+  const canvas = document.getElementById(canvasId);
+  const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  r.setPixelRatio(PR);
+  r.shadowMap.enabled = false; // disable shadows for VR perf
+  return r;
+}
+const rendL = makeRenderer('cvL');
+const rendR = makeRenderer('cvR');
+function resizeRenderers() {
+  const W = window.innerWidth / 2;
+  const H = window.innerHeight;
+  rendL.setSize(W, H); camL.aspect = W / H; camL.updateProjectionMatrix();
+  rendR.setSize(W, H); camR.aspect = W / H; camR.updateProjectionMatrix();
+}
+window.addEventListener('resize', resizeRenderers);
+resizeRenderers();
+
+// ── LIGHTS ────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x445577, 2.2));
+scene.add(new THREE.AmbientLight(0x221133, 1.0));
+const sun = new THREE.DirectionalLight(0xaabbdd, 1.0);
+sun.position.set(2, 10, 5);
+scene.add(sun);
+
+for (let z = 0; z >= -55; z -= 7) {
+  const l = new THREE.PointLight(0x88aaee, 1.2, 16);
+  l.position.set(0, 5.1, z);
+  scene.add(l);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(.09, 4, 4),
+    new THREE.MeshBasicMaterial({ color: 0xccddff }));
+  b.position.set(0, 5.4, z); scene.add(b);
+}
+const emergL = new THREE.PointLight(0xff1100, 0, 22);
+emergL.position.set(0, 4, -25); scene.add(emergL);
+
+// ── MATERIALS ─────────────────────────────────────────────
+const M = {
+  wall:  new THREE.MeshLambertMaterial({ color: 0x2a2a3e }),
+  wallB: new THREE.MeshLambertMaterial({ color: 0x1e1e30 }),
+  floor: new THREE.MeshLambertMaterial({ color: 0x1a1a24 }),
+  ceil:  new THREE.MeshLambertMaterial({ color: 0x111118 }),
+  metal: new THREE.MeshLambertMaterial({ color: 0x3a4a5a }),
+  rust:  new THREE.MeshLambertMaterial({ color: 0x5a3020 }),
+  wood:  new THREE.MeshLambertMaterial({ color: 0x4a2e10 }),
+  dark:  new THREE.MeshLambertMaterial({ color: 0x050510 }),
+  blue:  new THREE.MeshLambertMaterial({ color: 0x1a35aa }),
+  teeth: new THREE.MeshLambertMaterial({ color: 0xeeeedd }),
+};
+
+function box(w,h,d,x,y,z,mat,ry=0){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  m.position.set(x,y,z);if(ry)m.rotation.y=ry;m.receiveShadow=false;scene.add(m);return m;
+}
+function cyl(r,h,x,y,z,mat,rx=0,rz=0){
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,7),mat);
+  m.position.set(x,y,z);m.rotation.x=rx;m.rotation.z=rz;scene.add(m);return m;
+}
+function warn(x,y,z){
+  const l=new THREE.PointLight(0xffaa00,.8,7);l.position.set(x,y,z);scene.add(l);
+  const b=new THREE.Mesh(new THREE.SphereGeometry(.09,4,4),new THREE.MeshBasicMaterial({color:0xffcc00}));
+  b.position.set(x,y,z);scene.add(b);
+}
+function exit(x,y,z){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(.8,.35,.08),new THREE.MeshBasicMaterial({color:0x00ff44}));
+  m.position.set(x,y,z);scene.add(m);
+  const l=new THREE.PointLight(0x00ff44,.7,4);l.position.set(x,y,z+.2);scene.add(l);
+}
+
+// ── LEVEL ─────────────────────────────────────────────────
+// Zone 1
+box(8,.3,16,0,0,-5,M.floor);box(.3,6.5,16,-4,3,-5,M.wall);box(.3,6.5,16,4,3,-5,M.wall);
+box(8,.3,16,0,6.5,-5,M.ceil);box(8,6.5,.3,0,3,2.2,M.wallB);
+// Zone 2
+box(16,.3,24,0,0,-23,M.floor);box(.3,7.5,24,-8,3.75,-23,M.wall);box(.3,7.5,24,8,3.75,-23,M.wall);
+box(16,.3,24,0,7.5,-23,M.ceil);box(16,7.5,.3,0,3.75,-35,M.wallB);
+// Zone 3
+box(12,.3,20,0,0,-43,M.floor);box(.3,7,20,-6,3.5,-43,M.wall);box(.3,7,20,6,3.5,-43,M.wall);
+box(12,.3,20,0,7,-43,M.ceil);box(12,7,.3,0,3.5,-53,M.wallB);
+// Exit
+box(5,.3,8,0,0,-56,M.floor);box(.3,5,8,-2.5,2.5,-56,M.wall);
+box(.3,5,8,2.5,2.5,-56,M.wall);box(5,.3,8,0,5,-56,M.ceil);
+// Pipes
+cyl(.12,60,-3,5.5,-27,M.metal,Math.PI/2);cyl(.12,60,3,5.5,-27,M.rust,Math.PI/2);
+// Crates
+[[-7,.5,-16],[6,.5,-17],[-5,.5,-21],[7,.5,-27],[2,.5,-14],[-3,.5,-38],[5,.5,-42],[-5,.5,-46]].forEach(([x,y,z])=>{
+  const s=.5+Math.random()*.6;box(s,s,s,x,s/2,z,M.wood,Math.random()*.5);
+});
+// Stripes
+[[-3.95,1.5,-14],[3.95,1.5,-14],[-5.95,1.5,-34],[5.95,1.5,-34]].forEach(([x,y,z])=>{
+  box(.12,2,.8,x,y,z,new THREE.MeshBasicMaterial({color:0xffcc00}));
+});
+// Warn lights
+[[-3,3.5,-5],[3,3.5,-7],[-4,3.5,-9],[4,3.5,-9],
+ [-7,4,-18],[7,4,-18],[-8,3.5,-24],[8,3.5,-24],[0,3.5,-31],
+ [-6,4,-40],[6,4,-40],[-5,3.5,-46],[5,3.5,-46],[-2,3.5,-49]
+].forEach(([x,y,z])=>warn(x,y,z));
+
+// ── GATES ─────────────────────────────────────────────────
+function mkGate(z, col) {
+  const fm = new THREE.MeshLambertMaterial({ color: col || 0x334455 });
+  box(.22,7.5,.22,-4,3.75,z,fm);box(.22,7.5,.22,4,3.75,z,fm);box(8.4,.22,.22,0,7.5,z,fm);
+  const bars = [];
+  for (let x = -3.5; x <= 3.5; x += .88) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,7,5),
+      new THREE.MeshLambertMaterial({color:col||0x2a3f55}));
+    b.position.set(x,3.75,z);scene.add(b);bars.push(b);
+  }
+  exit(0,7.8,z+.1);
+  return bars;
+}
+const gate1 = mkGate(-12, 0x334466);
+const gate2 = mkGate(-34, 0x334433);
+const gate3 = mkGate(-52, 0x336633);
+
+function openGate(bars, cb) {
+  let done = 0;
+  bars.forEach((b, i) => setTimeout(() => {
+    let t = 0; const iv = setInterval(() => {
+      t += .07; b.position.y += .36;
+      if (t >= 1) { clearInterval(iv); if (++done === bars.length && cb) cb(); }
+    }, 28);
+  }, i * 45));
+}
+
+// ── INTERACTIVE OBJECTS ────────────────────────────────────
+const IOBJS = [];
+
+function mkCrystal(x,y,z,id) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(.85,.85,.55),new THREE.MeshLambertMaterial({color:0x182840})));
+  const crM = new THREE.MeshBasicMaterial({color:0x44aaff});
+  const cr = new THREE.Mesh(new THREE.OctahedronGeometry(.26,0),crM);
+  g.add(cr);
+  const gl = new THREE.PointLight(0x44aaff,.9,4.5); g.add(gl);
+  const gp = new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.06,8),new THREE.MeshBasicMaterial({color:0x2266aa}));
+  gp.position.y=-.5;g.add(gp);
+  const gpl = new THREE.PointLight(0x2266ff,.6,3);gpl.position.y=-.3;g.add(gpl);
+  g.position.set(x,y,z);
+  g.userData = {type:'crystal',id,activated:false,cr,crM,gl,gpl};
+  IOBJS.push(g); scene.add(g); return g;
+}
+function mkButton(x,y,z,col,id) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(.55,.55,.22,8),new THREE.MeshLambertMaterial({color:0x222233})));
+  const capM = new THREE.MeshLambertMaterial({color:col,emissive:col,emissiveIntensity:.5});
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,.32,8),capM);
+  cap.position.y=.22;g.add(cap);
+  const pl = new THREE.PointLight(col,.9,4);pl.position.y=.6;g.add(pl);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.6,.04,5,14),new THREE.MeshBasicMaterial({color:col}));
+  ring.rotation.x=-Math.PI/2;ring.position.y=.01;g.add(ring);
+  g.position.set(x,y,z);
+  g.userData = {type:'button',id,activated:false,cap,capM,pl};
+  IOBJS.push(g); scene.add(g); return g;
+}
+function mkKeycard(x,y,z,id) {
+  const g = new THREE.Group();
+  const km = new THREE.MeshLambertMaterial({color:0xffaa00,emissive:0x443300});
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(.45,.02,.7),km));
+  const gl = new THREE.PointLight(0xffaa00,1,4);g.add(gl);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.4,5),new THREE.MeshLambertMaterial({color:0x333333}));
+  stand.position.y=-.25;g.add(stand);
+  g.position.set(x,y,z);
+  g.userData = {type:'keycard',id,activated:false,gl};
+  IOBJS.push(g); scene.add(g); return g;
+}
+function mkValve(x,y,z,id) {
+  const g = new THREE.Group();
+  const vm = new THREE.MeshLambertMaterial({color:0xaa4422});
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.42,.07,6,12),vm);
+  rim.rotation.x=Math.PI/2;g.add(rim);
+  for(let i=0;i<4;i++){const s=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.8,4),vm);s.rotation.z=(i/4)*Math.PI;g.add(s);}
+  const gl = new THREE.PointLight(0xff6600,.8,4);g.add(gl);
+  g.position.set(x,y,z);
+  g.userData = {type:'valve',id,activated:false,gl,rim};
+  IOBJS.push(g); scene.add(g); return g;
+}
+
+// Place objects
+mkCrystal(-3,1.6,-5,'c1');mkButton(-3.5,1.1,-9,0x0088ff,'b1');mkButton(3.5,1.1,-9,0xff2200,'b2');
+mkCrystal(-7,2.2,-18,'c2');mkCrystal(7,2.2,-18,'c3');
+mkValve(-7.5,3,-24,'v1');mkValve(7.5,3,-24,'v2');mkKeycard(0,1.4,-15,'k1');
+mkCrystal(-5.5,2,-40,'c4');mkCrystal(5.5,2,-40,'c5');
+mkButton(-5,1.1,-46,0x00ff88,'b3');mkButton(5,1.1,-46,0xff00ff,'b4');mkKeycard(2,1.4,-36,'k2');
+
+// ── GRABPACK HANDS IN 3D ───────────────────────────────────
+// These are the in-world VR hands attached to camera rig
+function mkGrabHand(col, side) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({color:col,emissive:col,emissiveIntensity:.2});
+  const dark = new THREE.MeshLambertMaterial({color:0x111122});
+
+  // PALM
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(.16, 8, 7), mat);
+  g.add(palm);
+
+  // FINGERS (4 fingers as articulated segments)
+  const fingers = [];
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 3 - 0.5) * 0.7;
+    const fg = new THREE.Group();
+
+    // Proximal
+    const prox = new THREE.Mesh(new THREE.CylinderGeometry(.038,.038,.22,5),mat);
+    prox.position.y = .11; fg.add(prox);
+
+    // Distal (bends on gesture)
+    const distalGroup = new THREE.Group();
+    distalGroup.position.y = .22;
+    const dist = new THREE.Mesh(new THREE.CylinderGeometry(.032,.032,.18,5),mat);
+    dist.position.y = .09; distalGroup.add(dist);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(.038,5,5),mat);
+    tip.position.y = .18; distalGroup.add(tip);
+    fg.add(distalGroup);
+
+    fg.position.set(Math.sin(angle)*.14, .16, -Math.cos(angle)*.04);
+    fg.rotation.x = -.2;
+    g.add(fg);
+    fingers.push({prox, distalGroup, dist});
+  }
+
+  // THUMB
+  const thumb = new THREE.Mesh(new THREE.CylinderGeometry(.042,.042,.2,5),mat);
+  thumb.position.set(side * .16, .06, 0);
+  thumb.rotation.z = side * 1.2;
+  g.add(thumb);
+
+  // WRISTBAND (GrabPack backhand)
+  const band = new THREE.Mesh(new THREE.BoxGeometry(.32,.08,.28),
+    new THREE.MeshLambertMaterial({color: side>0?0x880000:0x000088}));
+  band.position.set(0,-.08,0);g.add(band);
+
+  // TUBE going off the back
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.3,6),
+    new THREE.MeshLambertMaterial({color:0x222222}));
+  tube.position.set(0,-.22,0);tube.rotation.x=Math.PI/2;g.add(tube);
+
+  // Glow
+  const glow = new THREE.PointLight(col,.4,1.5);g.add(glow);
+
+  scene.add(g);
+  return {group:g, fingers, glow, mat, col};
+}
+
+const lHandVR = mkGrabHand(0x3377ff, -1);
+const rHandVR = mkGrabHand(0xff3333,  1);
+
+// ── GRABPACK PROJECTILE (fired hand) ──────────────────────
+// When you bend your index finger, the hand shoots forward as a "grab"
+const SHOOTS = []; // active projectiles
+
+function fireGrab(isLeft) {
+  const hand = isLeft ? lHandVR : rHandVR;
+  const col = isLeft ? 0x3377ff : 0xff3333;
+
+  // Create a small projectile sphere
+  const projGeo = new THREE.SphereGeometry(.12, 6, 5);
+  const projMat = new THREE.MeshBasicMaterial({color: col});
+  const proj = new THREE.Mesh(projGeo, projMat);
+
+  // Start at hand position
+  proj.position.copy(hand.group.position);
+
+  // Rope trail (line from hand to proj)
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,0)
+  ]);
+  const lineMat = new THREE.LineBasicMaterial({color: col, linewidth: 2});
+  const line = new THREE.Line(lineGeo, lineMat);
+  scene.add(line);
+
+  const pl = new THREE.PointLight(col, 1.2, 3);
+  proj.add(pl);
+  scene.add(proj);
+
+  // Direction: forward from camera
+  const dir = new THREE.Vector3();
+  camPitch.getWorldDirection(dir);
+  dir.normalize();
+
+  const shoot = {proj, line, dir, dist:0, maxDist:6, isLeft, startPos:proj.position.clone(), handPos:hand.group.position};
+  SHOOTS.push(shoot);
+
+  // Animate travel
+  const iv = setInterval(() => {
+    shoot.dist += .25;
+    proj.position.addScaledVector(dir, .25);
+
+    // Update rope line
+    const pts = [shoot.handPos.clone(), proj.position.clone()];
+    line.geometry.setFromPoints(pts);
+    line.geometry.computeBoundingSphere();
+
+    // Check collision with interactive objects
+    if (!checkGrabCollision(shoot)) {
+      if (shoot.dist >= shoot.maxDist) {
+        // Retract
+        clearInterval(iv);
+        setTimeout(() => {
+          scene.remove(proj);scene.remove(line);
+          const idx = SHOOTS.indexOf(shoot);
+          if (idx !== -1) SHOOTS.splice(idx, 1);
+        }, 150);
+      }
+    } else {
+      clearInterval(iv);
+      setTimeout(() => {
+        scene.remove(proj);scene.remove(line);
+        const idx = SHOOTS.indexOf(shoot);
+        if (idx !== -1) SHOOTS.splice(idx, 1);
+      }, 400);
+    }
+  }, 16);
+
+  // Visual feedback on hand
+  hand.glow.intensity = 2;
+  setTimeout(() => hand.glow.intensity = .4, 300);
+
+  setDot(isLeft, true);
+  setTimeout(() => setDot(isLeft, false), 500);
+}
+
+function checkGrabCollision(shoot) {
+  for (const obj of IOBJS) {
+    if (obj.userData.activated) continue;
+    const wp = new THREE.Vector3();
+    obj.getWorldPosition(wp);
+    if (shoot.proj.position.distanceTo(wp) < 1.2) {
+      activateObj(obj);
+      return true;
+    }
+  }
+  return false;
+}
+
+// ── HUGGY WUGGY ───────────────────────────────────────────
+function buildHuggy() {
+  const g = new THREE.Group();
+  const blu = M.blue;
+  const drk = M.dark;
+  const wht = new THREE.MeshBasicMaterial({color:0xffff00});
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(.85,.7,3.2,8),blu);torso.position.y=2.2;g.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.08,9,8),blu);head.position.y=4.4;g.add(head);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(.72,.1,6,14,Math.PI),drk);
+  smile.position.set(0,3.95,.9);smile.rotation.x=Math.PI*.54;g.add(smile);
+  for(let i=0;i<6;i++){
+    const a=(i/5)*Math.PI;
+    const t=new THREE.Mesh(new THREE.ConeGeometry(.065,.26,3),M.teeth);
+    t.position.set(Math.cos(a)*.64,3.94+Math.sin(a)*.07,.87+Math.sin(a)*.23);t.rotation.x=-Math.PI*.63;g.add(t);
+  }
+  const eL=new THREE.Mesh(new THREE.SphereGeometry(.21,7,6),wht);eL.position.set(-.37,4.5,.9);g.add(eL);
+  const eR=new THREE.Mesh(new THREE.SphereGeometry(.21,7,6),wht);eR.position.set(.37,4.5,.9);g.add(eR);
+  function mkArm(s){
+    const ag=new THREE.Group();
+    const u=new THREE.Mesh(new THREE.CylinderGeometry(.19,.14,2.8,7),blu);u.position.y=-1.4;ag.add(u);
+    const l=new THREE.Mesh(new THREE.CylinderGeometry(.14,.1,2,7),blu);l.position.y=-3.1;ag.add(l);
+    const h=new THREE.Mesh(new THREE.SphereGeometry(.22,7,6),drk);h.position.y=-4.3;ag.add(h);
+    ag.position.set(s*1.15,3.15,.1);ag.rotation.z=s*.28;return ag;
+  }
+  const armL=mkArm(-1),armR=mkArm(1);g.add(armL);g.add(armR);
+  [-1,1].forEach(s=>{const leg=new THREE.Mesh(new THREE.CylinderGeometry(.25,.19,2.7,7),blu);leg.position.set(s*.5,.28,0);g.add(leg);});
+  const egl=new THREE.PointLight(0xffff00,0,6);egl.position.set(0,4.5,.5);g.add(egl);
+  g.position.set(5,0,-24);
+  g.userData={head,eL,eR,armL,armR,egl};
+  scene.add(g);return g;
+}
+const huggy = buildHuggy();
+let huggyAlerted=false,huggyAttCD=0;
+const _hv=new THREE.Vector3(),_hd=new THREE.Vector3();
+
+function updateHuggy(){
+  const pos = camRig.position;
+  if(!huggyAlerted){
+    const t=Date.now()*.0004;
+    huggy.position.x=Math.sin(t)*3.5;huggy.position.z=-24+Math.cos(t*.7)*3;huggy.rotation.y=t;
+    huggy.userData.egl.intensity=0;setHuggyHPVisible(false);return;
+  }
+  setHuggyHPVisible(true);
+  huggy.userData.egl.intensity=1;
+  _hv.subVectors(pos,huggy.position);
+  const dist=_hv.length();
+  _hd.copy(_hv).normalize();_hd.y=0;
+  huggy.position.addScaledVector(_hd,dist<7?.058:.036);
+  huggy.rotation.y=Math.atan2(_hd.x,_hd.z);
+  const wt=Date.now()*.007;
+  huggy.userData.armL.rotation.z=Math.sin(wt)*.32-.78;
+  huggy.userData.armR.rotation.z=Math.sin(wt+Math.PI)*.32+.78;
+  huggy.userData.head.position.y=4.4+Math.sin(wt*1.4)*.06;
+  if(dist<1.9&&huggyAttCD<=0){
+    huggyAttCD=65;playerHP=Math.max(0,playerHP-34);
+    showStory('😱 HUGGY СХВАТИЛ ТЕБЯ!',1800);scare();
+    if(playerHP<=0&&!isDead){isDead=true;setTimeout(showDeath,900);}
+  }
+  if(huggyAttCD>0)huggyAttCD--;
+  const bt=Date.now()*.014;emergL.intensity=Math.max(0,Math.sin(bt*12)*2.5);
+}
+
+// ── GAME STATE ────────────────────────────────────────────
+let tasks=0,phase=0,playerHP=100,isDead=false,isWin=false;
+let storyTimer=null;
+
+function setDot(isLeft, active) {
+  const cls = active?'on':'';
+  [isLeft?'dotBL':'dotBR',isLeft?'dotBL2':'dotBR2'].forEach(id=>{
+    document.getElementById(id).classList.toggle('fire',active);
+  });
+}
+function updateTaskUI(){
+  ['taskL','taskR'].forEach(id=>document.getElementById(id).textContent=`📋 ${tasks}/8`);
+}
+function showStory(txt,dur=3500){
+  ['storyL','storyR'].forEach(id=>{
+    const el=document.getElementById(id);el.textContent=txt;el.style.opacity='1';
+  });
+  clearTimeout(storyTimer);
+  storyTimer=setTimeout(()=>['storyL','storyR'].forEach(id=>document.getElementById(id).style.opacity='0'),dur);
+}
+function setHint(txt){
+  ['hintL','hintR'].forEach(id=>document.getElementById(id).textContent=txt||'');
+}
+function setHuggyHPVisible(v){
+  ['hhpL','hhpR'].forEach(id=>document.getElementById(id).classList.toggle('show',v));
+}
+function scare(){
+  document.getElementById('vr-container').style.transition='filter .1s';
+  document.getElementById('vr-container').style.filter='saturate(3) brightness(1.5)';
+  emergL.intensity=3;
+  setTimeout(()=>{
+    document.getElementById('vr-container').style.filter='';emergL.intensity=0;
+  },500);
+}
+
+function activateObj(obj){
+  if(!obj||obj.userData.activated)return;
+  obj.userData.activated=true;
+  if(obj.userData.type==='crystal'){
+    obj.userData.crM.color.setHex(0x00ffaa);obj.userData.gl.color.setHex(0x00ffaa);obj.userData.gl.intensity=1.4;
+    showStory('⚡ Кристалл захвачен!');
+  }
+  if(obj.userData.type==='button'){
+    obj.userData.cap.position.y=.08;obj.userData.capM.emissiveIntensity=2.5;obj.userData.pl.intensity=1.5;
+    showStory('🔘 Кнопка нажата!');
+  }
+  if(obj.userData.type==='keycard'){obj.userData.gl.color.setHex(0xffffff);showStory('🪪 Ключ-карта!');}
+  if(obj.userData.type==='valve'){obj.userData.gl.color.setHex(0x00cc88);showStory('🔧 Клапан открыт!');}
+  tasks++;updateTaskUI();rebuildRay();
+  checkPhase();
+}
+
+function checkPhase(){
+  if(phase===0&&tasks>=3){
+    phase=1;openGate(gate1,()=>{
+      showStory('🚪 ПРОХОД ОТКРЫТ! Иди вперёд!',4000);
+      setTimeout(()=>{huggyAlerted=true;showStory('⚠️ ОН ПРОСНУЛСЯ! БЕГИ!',5000);scare();},5000);
+    });
+  }
+  if(phase===1&&tasks>=6){
+    phase=2;openGate(gate2,()=>{showStory('🚪 Хранилище открыто!',4000);});
+  }
+  if(phase===2&&tasks>=8){
+    phase=3;openGate(gate3,()=>{showStory('🚪 ВЫХОД ОТКРЫТ! БЕГИ К ТОННЕЛЮ!',5000);});
+  }
+}
+function checkWin(){
+  if(camRig.position.z<-56&&tasks>=8&&!isWin&&!isDead){
+    isWin=true;
+    const ov=document.getElementById('overlay');
+    ov.querySelector('#ovT').textContent='ВЫ СБЕЖАЛИ!';
+    ov.querySelector('#ovS').textContent='Playtime Co. позади. Вы выжили!';
+    ov.className='win show';
+  }
+}
+function showDeath(){
+  const ov=document.getElementById('overlay');
+  ov.querySelector('#ovT').textContent='ВЫ МЕРТВЫ';
+  ov.querySelector('#ovS').textContent='Huggy Wuggy нашёл вас в темноте...';
+  ov.className='death show';
+}
+
+// ── RAYCASTER (look-based in VR) ──────────────────────────
+const ray=new THREE.Raycaster();ray.far=5;
+const CTR=new THREE.Vector2(0,0);
+let hovered=null;
+let rayMeshes=[];
+function rebuildRay(){
+  rayMeshes=[];
+  IOBJS.forEach(o=>{if(!o.userData.activated)o.traverse(c=>{if(c.isMesh)rayMeshes.push(c);});});
+}
+rebuildRay();
+
+function doRay(){
+  // Use left camera direction for raycasting
+  const origin=new THREE.Vector3();camL.getWorldPosition(origin);
+  const dir=new THREE.Vector3();camL.getWorldDirection(dir);
+  ray.set(origin,dir);
+  const hits=ray.intersectObjects(rayMeshes,false);
+  if(hits.length){
+    let node=hits[0].object;
+    while(node.parent&&!node.userData.type)node=node.parent;
+    if(node.userData&&node.userData.type&&!node.userData.activated){
+      hovered=node;
+      const L={crystal:'⚡ СОГНИ ПАЛЕЦ',button:'🔘 СОГНИ ПАЛЕЦ',keycard:'🪪 СОГНИ ПАЛЕЦ',valve:'🔧 СОГНИ ПАЛЕЦ'};
+      setHint(L[node.userData.type]||'🖐 GRAB');
+      return;
+    }
+  }
+  hovered=null;setHint('');
+}
+
+// ── HEAD TRACKING (Gyroscope) ──────────────────────────────
+let gyroEnabled = false;
+let gyroAlpha = 0, gyroBeta = 0, gyroGamma = 0;
+
+function initGyro() {
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    // iOS 13+
+    DeviceOrientationEvent.requestPermission().then(r=>{
+      if(r==='granted')startGyro();
+    }).catch(console.error);
+  } else {
+    startGyro();
+  }
+}
+
+function startGyro() {
+  window.addEventListener('deviceorientation', (e) => {
+    gyroAlpha = e.alpha || 0; // Z rotation (yaw) 0-360
+    gyroBeta  = e.beta  || 0; // X rotation (pitch) -180 to 180
+    gyroGamma = e.gamma || 0; // Y rotation (roll) -90 to 90
+    gyroEnabled = true;
+  });
+}
+
+let baseAlpha = null;
+
+function applyGyro() {
+  if (!gyroEnabled) return;
+  if (baseAlpha === null) baseAlpha = gyroAlpha;
+
+  let yaw = (gyroAlpha - baseAlpha) * Math.PI / 180;
+  let pitch = Math.max(-1.0, Math.min(1.0, gyroBeta * Math.PI / 180 - Math.PI/2));
+
+  camRig.rotation.y = -yaw;
+  camPitch.rotation.x = -pitch;
+}
+
+// Mouse look fallback for PC
+let mdown=false,mlx=0,mly=0,myaw=0,mpitch=0;
+window.addEventListener('mousedown',e=>{mdown=true;mlx=e.clientX;mly=e.clientY;});
+window.addEventListener('mousemove',e=>{
+  if(!mdown)return;
+  myaw-=(e.clientX-mlx)*.004;mpitch=Math.max(-1,Math.min(1,mpitch-(e.clientY-mly)*.004));
+  mlx=e.clientX;mly=e.clientY;
+  if(!gyroEnabled){camRig.rotation.y=myaw;camPitch.rotation.x=mpitch;}
+});
+window.addEventListener('mouseup',()=>mdown=false);
+
+// ── MOVEMENT (joystick) ────────────────────────────────────
+const mv = {x:0,y:0};
+const keys = {};
+let velY=0,grounded=true;
+const _f=new THREE.Vector3(),_r=new THREE.Vector3(),_u=new THREE.Vector3(0,1,0);
+
+window.addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='Space'&&grounded){velY=.21;grounded=false;}
+  if(e.code==='KeyQ'){fireGrab(true);}
+  if(e.code==='KeyE'){fireGrab(false);}
+});
+window.addEventListener('keyup',e=>keys[e.code]=false);
+
+function updateMovement(){
+  if(isDead||isWin)return;
+  const spd=.085;
+  // Forward direction from camRig's yaw only
+  const yaw=camRig.rotation.y;
+  _f.set(-Math.sin(yaw),0,-Math.cos(yaw));
+  _r.set(-Math.sin(yaw+Math.PI/2),0,-Math.cos(yaw+Math.PI/2));
+  if(keys['KeyW']||keys['ArrowUp'])   camRig.position.addScaledVector(_f,spd);
+  if(keys['KeyS']||keys['ArrowDown']) camRig.position.addScaledVector(_f,-spd);
+  if(keys['KeyA']||keys['ArrowLeft']) camRig.position.addScaledVector(_r,-spd);
+  if(keys['KeyD']||keys['ArrowRight'])camRig.position.addScaledVector(_r,spd);
+  if(mv.x||mv.y){
+    camRig.position.addScaledVector(_f,-mv.y*spd);
+    camRig.position.addScaledVector(_r,mv.x*spd);
+  }
+  velY-=.012;camRig.position.y+=velY;
+  if(camRig.position.y<2.2){camRig.position.y=2.2;velY=0;grounded=true;}
+  camRig.position.x=Math.max(-9,Math.min(9,camRig.position.x));
+  camRig.position.z=Math.min(3,camRig.position.z);
+}
+
+// Update hands position relative to camera
+const _lBase=new THREE.Vector3(),_rBase=new THREE.Vector3();
+function updateVRHands(){
+  if(!handTrackingActive){
+    // Default: hands at sides of camera
+    const yaw=camRig.rotation.y;
+    _f.set(-Math.sin(yaw),0,-Math.cos(yaw));
+    _r.set(-Math.sin(yaw+Math.PI/2),0,-Math.cos(yaw+Math.PI/2));
+
+    const pos=camRig.position;
+    _lBase.copy(pos).addScaledVector(_r,-.45).add(new THREE.Vector3(0,-.4,.7));
+    _rBase.copy(pos).addScaledVector(_r,.45).add(new THREE.Vector3(0,-.4,.7));
+
+    lHandVR.group.position.lerp(_lBase,.12);
+    rHandVR.group.position.lerp(_rBase,.12);
+
+    // Align hands to face same direction as camera
+    lHandVR.group.rotation.y=camRig.rotation.y;
+    rHandVR.group.rotation.y=camRig.rotation.y;
+    lHandVR.group.rotation.x=camPitch.rotation.x*.5;
+    rHandVR.group.rotation.x=camPitch.rotation.x*.5;
+  }
+  // When hand tracking is on, hands are set by updateHandTracking()
+}
+
+// ── JOYSTICK ──────────────────────────────────────────────
+const jzone=document.getElementById('jzone'),jknob=document.getElementById('jknob');
+let jA=false;const JM=50;
+jzone.addEventListener('touchstart',e=>{e.preventDefault();jA=true;},{passive:false});
+jzone.addEventListener('touchmove',e=>{
+  if(!jA)return;e.preventDefault();
+  const t=e.touches[0],r=jzone.getBoundingClientRect();
+  let dx=t.clientX-(r.left+r.width/2),dy=t.clientY-(r.top+r.height/2);
+  const d=Math.sqrt(dx*dx+dy*dy);if(d>JM){dx*=JM/d;dy*=JM/d;}
+  mv.x=dx/JM;mv.y=dy/JM;jknob.style.transform=`translate(${dx}px,${dy}px)`;
+},{passive:false});
+['touchend','touchcancel'].forEach(ev=>jzone.addEventListener(ev,e=>{
+  e.preventDefault();jA=false;mv.x=0;mv.y=0;jknob.style.transform='';
+},{passive:false}));
+
+// ── HAND TRACKING (MediaPipe via CDN) ─────────────────────
+let handTrackingActive = false;
+let hands = null;
+let leftHandPose = null, rightHandPose = null;
+let leftIndexBent = false, rightIndexBent = false;
+let leftFireCooldown = 0, rightFireCooldown = 0;
+const handCanvas = document.getElementById('handCanvas');
+const handCtx = handCanvas.getContext('2d');
+
+// Scale factor: map MediaPipe 0-1 coords to 3D world
+// MediaPipe: x(0=left, 1=right), y(0=top, 1=bottom), z(depth, relative)
+function mediaPipeToWorld(lm, cam, isLeft) {
+  // Map to camera-relative position
+  const w = window.innerWidth / 2; // half width per eye
+  const h = window.innerHeight;
+
+  // Normalized screen coordinates (flip x for mirror)
+  const nx = 1 - lm.x; // mirror
+  const ny = lm.y;
+
+  // Project into 3D space at ~arm's length in front of camera
+  const yaw = camRig.rotation.y;
+  const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+  const rgtX = -Math.sin(yaw + Math.PI/2), rgtZ = -Math.cos(yaw + Math.PI/2);
+
+  const dist = 0.7; // arms distance in front
+  const spreadH = 0.8; // horizontal spread
+  const spreadV = 0.5; // vertical spread
+
+  const px = camRig.position.x + fwdX*dist + rgtX*(nx-.5)*spreadH;
+  const py = camRig.position.y + (0.5-ny)*spreadV;
+  const pz = camRig.position.z + fwdZ*dist + rgtZ*(nx-.5)*spreadH;
+
+  return new THREE.Vector3(px, py, pz);
+}
+
+// Detect if index finger is bent (curled inward = grab gesture)
+function isIndexBent(landmarks) {
+  if (!landmarks || landmarks.length < 21) return false;
+  // MCP (knuckle)=5, PIP=6, DIP=7, TIP=8
+  // Wrist=0
+  const mcp = landmarks[5];
+  const pip = landmarks[6];
+  const tip = landmarks[8];
+  const wrist = landmarks[0];
+
+  // If tip is closer to wrist than mcp, finger is bent
+  const tipToWrist = Math.hypot(tip.x-wrist.x, tip.y-wrist.y);
+  const mcpToWrist = Math.hypot(mcp.x-wrist.x, mcp.y-wrist.y);
+
+  return tipToWrist < mcpToWrist * 0.85;
+}
+
+async function initHandTracking() {
+  try {
+    document.getElementById('hand-status').textContent = '📷 Загружаем MediaPipe...';
+
+    // Load MediaPipe Hands via CDN
+    await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js');
+    await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+
+    const video = document.getElementById('camFeed');
+
+    const handsModel = new window.Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    handsModel.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 0, // 0=lite (fastest for mobile)
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.5,
+    });
+
+    handsModel.onResults((results) => {
+      updateHandTracking(results);
+    });
+
+    const camera = new window.Camera(video, {
+      onFrame: async () => {
+        await handsModel.send({image: video});
+      },
+      width: 320,
+      height: 240,
+      facingMode: 'user' // front camera to see hands
+    });
+
+    await camera.start();
+    hands = handsModel;
+    handTrackingActive = true;
+    document.getElementById('hand-status').textContent = '✅ Камера подключена! Покажи руки.';
+    video.style.opacity = '0'; // keep hidden
+    handCanvas.style.opacity = '0';
+
+  } catch(e) {
+    console.error('Hand tracking init failed:', e);
+    document.getElementById('hand-status').textContent = '❌ Ошибка: ' + e.message;
+  }
+}
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    if (document.querySelector(`script[src="${src}"]`)) { res(); return; }
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = rej;
+    document.head.appendChild(s);
+  });
+}
+
+function updateHandTracking(results) {
+  if (!results.multiHandLandmarks) return;
+
+  leftHandPose = null; rightHandPose = null;
+
+  results.multiHandLandmarks.forEach((landmarks, i) => {
+    const handedness = results.multiHandedness[i].label; // 'Left' or 'Right'
+    // MediaPipe returns mirrored, so swap
+    const isLeft = handedness === 'Right'; // mirrored
+
+    const wristPos = mediaPipeToWorld(landmarks[0], null, isLeft);
+    const tipPos = mediaPipeToWorld(landmarks[8], null, isLeft); // index tip
+
+    if (isLeft) {
+      leftHandPose = {wrist: wristPos, tip: tipPos, landmarks};
+      leftIndexBent = isIndexBent(landmarks);
+    } else {
+      rightHandPose = {wrist: wristPos, tip: tipPos, landmarks};
+      rightIndexBent = isIndexBent(landmarks);
+    }
+  });
+
+  // Apply hand poses to 3D hands
+  if (leftHandPose) {
+    lHandVR.group.position.lerp(leftHandPose.wrist, .3);
+    // Bend index finger visualization
+    lHandVR.fingers[1].distalGroup.rotation.x = leftIndexBent ? -1.4 : -.2;
+  }
+  if (rightHandPose) {
+    rHandVR.group.position.lerp(rightHandPose.wrist, .3);
+    rHandVR.fingers[1].distalGroup.rotation.x = rightIndexBent ? -1.4 : -.2;
+  }
+
+  // Fire grab when index bends
+  if (leftIndexBent && leftFireCooldown <= 0) {
+    leftFireCooldown = 40;
+    fireGrab(true);
+  }
+  if (rightIndexBent && rightFireCooldown <= 0) {
+    rightFireCooldown = 40;
+    fireGrab(false);
+  }
+  if (leftFireCooldown > 0) leftFireCooldown--;
+  if (rightFireCooldown > 0) rightFireCooldown--;
+}
+
+// Fallback touch gesture for fire (double tap on right side = right grab, left = left grab)
+let lastTapL=0,lastTapR=0;
+document.addEventListener('touchend', e=>{
+  if(!gameStarted)return;
+  const x = e.changedTouches[0].clientX;
+  const now = Date.now();
+  const half = window.innerWidth/2;
+  if(x < half * 0.85) {
+    // left area double-tap
+    if(now-lastTapL<350){fireGrab(true);}
+    lastTapL=now;
+  } else if(x > half*1.15){
+    // right area double-tap
+    if(now-lastTapR<350){fireGrab(false);}
+    lastTapR=now;
+  }
+},{passive:true});
+
+// ── OBJECT ANIMATIONS ─────────────────────────────────────
+let af=0;
+function animObjs(t){
+  af++;if(af%2)return;
+  IOBJS.forEach(o=>{
+    if(o.userData.activated)return;
+    const tt=t+o.position.x*.4;
+    if(o.userData.type==='crystal'){
+      o.userData.cr.rotation.y=t*1.8;
+      o.userData.cr.scale.setScalar(1+Math.sin(tt*2.5)*.09);
+      o.userData.gl.intensity=.6+Math.sin(tt*3)*.22;
+    }
+    if(o.userData.type==='keycard'){o.userData.gl.intensity=.8+Math.sin(tt*2.2)*.3;o.rotation.y=t*1.2;}
+    if(o.userData.type==='button'){o.userData.capM.emissiveIntensity=.4+Math.sin(tt*4)*.28;}
+    if(o.userData.type==='valve'){o.userData.rim.rotation.z=t*.8;}
+  });
+}
+
+// ── MAIN LOOP ─────────────────────────────────────────────
+let gameStarted = false;
+const clock = new THREE.Clock();
+let frame = 0;
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(!gameStarted)return;
+
+  frame++;
+  const t = clock.getElapsedTime();
+
+  if(!isDead&&!isWin){
+    if(gyroEnabled) applyGyro();
+    updateMovement();
+    updateVRHands();
+    if(frame%3===0) doRay();
+    updateHuggy();
+    animObjs(t);
+    checkWin();
+  }
+
+  // Render both eyes
+  rendL.render(scene, camL);
+  rendR.render(scene, camR);
+}
+animate();
+
+// ── UI CONTROLS ───────────────────────────────────────────
+document.getElementById('btnPlay').addEventListener('click', () => {
+  document.getElementById('menu').style.display = 'none';
+  document.getElementById('vr-container').style.display = 'flex';
+  document.getElementById('jzone').style.display = 'flex';
+  gameStarted = true;
+  clock.start();
+  initGyro();
+  showStory('👾 Найди кристаллы и кнопки! Согни указательный палец — выстрел!', 6000);
+  setTimeout(()=>showStory('📱 VR включён. Вставь телефон в Cardboard!',4000),7000);
+  updateTaskUI();
+});
+
+document.getElementById('btnCam').addEventListener('click', async () => {
+  document.getElementById('btnCam').textContent = '⏳ Загружаем...';
+  document.getElementById('btnCam').disabled = true;
+  await initHandTracking();
+});
+
+window.addEventListener('resize',()=>{
+  resizeRenderers();
+  handCanvas.width=window.innerWidth;
+  handCanvas.height=window.innerHeight;
+});
+handCanvas.width=window.innerWidth;handCanvas.height=window.innerHeight;
+
+})();
+</script>
+</body>
+</html>
